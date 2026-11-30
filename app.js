@@ -97,7 +97,7 @@
     var i = s.lastIndexOf(',');
     return [(n < 0 ? '−' : '') + s.slice(0, i), s.slice(i)];
   }
-  function bigMoney(n) { var p = moneyParts(n); return '<div class="big"><b>' + p[0] + '</b><span>' + p[1] + '</span></div>'; }
+  function bigMoney(n) { var p = moneyParts(n); return '<div class="big" data-count="' + n + '"><b>' + p[0] + '</b><span>' + p[1] + '</span></div>'; }
   function now() { return new Date(); }
   function todayYmd() { return C.ymd(now()); }
   function curYm() { return C.ym(todayYmd()); }
@@ -219,9 +219,9 @@
       '<div class="chart" style="margin-top:26px"><svg viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true">' +
       '<defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7B6CFF" stop-opacity=".42"/><stop offset="1" stop-color="#7B6CFF" stop-opacity="0"/></linearGradient></defs>' +
       '<path d="M0 22H' + W + 'M0 55H' + W + 'M0 88H' + W + '" stroke="rgba(255,255,255,.08)" stroke-dasharray="3 5"/>' +
-      '<path d="' + area + '" fill="url(#ga)"/><path d="' + line + '" stroke="#7B6CFF" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
+      '<path class="ch-area" d="' + area + '" fill="url(#ga)"/><path class="ch-line" pathLength="1" stroke-dasharray="1" d="' + line + '" stroke="#7B6CFF" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
       '<path d="M' + sp[0] + ' ' + sp[1] + 'V' + H + '" stroke="rgba(255,255,255,.35)" stroke-dasharray="2 4"/>' +
-      '<circle cx="' + sp[0] + '" cy="' + sp[1] + '" r="11" fill="#7B6CFF" opacity=".35"/><circle cx="' + sp[0] + '" cy="' + sp[1] + '" r="4.5" fill="#fff"/></svg>' +
+      '<circle class="ch-dot" style="transform-origin:' + sp[0] + 'px ' + sp[1] + 'px" cx="' + sp[0] + '" cy="' + sp[1] + '" r="11" fill="#7B6CFF" opacity=".35"/><circle class="ch-dot" style="transform-origin:' + sp[0] + 'px ' + sp[1] + 'px" cx="' + sp[0] + '" cy="' + sp[1] + '" r="4.5" fill="#fff"/></svg>' +
       '<span class="tip" style="left:' + tipLeft.toFixed(1) + '%;top:' + Math.max(-26, sp[1] - 40) + 'px">' + esc(dayLabel(totals[sel].date)) + ' · ' + money(totals[sel].total) + '</span></div>' +
       '<div class="days">' + days + '</div></div>';
   }
@@ -358,7 +358,7 @@
         cum += len; return c;
       }).join('');
       h += '<div style="display:flex;align-items:center;gap:16px"><div style="position:relative;width:140px;height:140px;flex-shrink:0">' +
-        '<svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Έξοδα ανά κατηγορία"><g transform="rotate(-90 70 70)">' + circles + '</g></svg>' +
+        '<svg class="donut" width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Έξοδα ανά κατηγορία"><g transform="rotate(-90 70 70)">' + circles + '</g></svg>' +
         '<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><span style="font-size:19px;font-weight:300">' + money(total) + '</span><span class="small muted">έξοδα</span></div></div>' +
         '<div class="legend">' + segs.map(function (s, i) {
           return '<div><i style="background:' + DONUT[i] + '"></i><span>' + esc(s.name) + '</span><b style="font-weight:400;color:rgba(255,255,255,.72)">' + Math.round(s.total / total * 100) + '%</b></div>';
@@ -425,24 +425,201 @@
 
   var VIEWS = { home: viewHome, expenses: function () { return viewType('expense'); }, income: function () { return viewType('income'); }, stats: viewStats };
 
-  function render() {
-    document.getElementById('view').innerHTML = VIEWS[ui.tab]();
+  // ---------- κινήσεις (animations) ----------
+  var TABS = ['home', 'expenses', 'income', 'stats'];
+  var REDUCE = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var CAN_ANIM = !REDUCE && typeof Element !== 'undefined' && !!Element.prototype.animate;
+  var EASE = 'cubic-bezier(.22,1,.36,1)';      // απαλό φρενάρισμα, όπως στο iOS
+  var SPRING = 'cubic-bezier(.34,1.32,.64,1)'; // ελαφρύ «ελατήριο»
+  function anim(el, frames, opts) {
+    if (!CAN_ANIM || !el) return null;
+    try { return el.animate(frames, opts); } catch (e) { return null; }
+  }
+
+  function render(opts) {
+    opts = opts || {};
+    var view = document.getElementById('view');
+    view.innerHTML = VIEWS[ui.tab]();
+    updateTabbar();
+    if (opts.enter) enterAnim(view, opts.dir || 0);
+    else if (opts.redraw) drawCharts(view, true);
+  }
+  function updateTabbar(dragFrac) {
+    var i = TABS.indexOf(ui.tab);
     document.querySelectorAll('#tabbar nav button').forEach(function (b) {
       if (b.dataset.tab === ui.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
+    var ind = document.querySelector('#tabbar .ind');
+    if (!ind) return;
+    var pos = i + (dragFrac || 0);
+    ind.style.transition = dragFrac ? 'none' : '';
+    ind.style.transform = 'translateX(' + (pos * 100) + '%)';
+  }
+  function enterAnim(view, dir) {
+    if (!CAN_ANIM) return;
+    if (dir) anim(view, [{ transform: 'translateX(' + (dir * 22) + '%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 440, easing: EASE });
+    Array.prototype.forEach.call(view.children, function (el, i) {
+      if (i > 7) return;
+      anim(el, [{ opacity: 0, transform: 'translateY(16px) scale(.985)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: 30 + i * 45, easing: EASE, fill: 'backwards' });
+    });
+    var cur = document.querySelector('#tabbar nav button[aria-current] svg');
+    anim(cur, [{ transform: 'scale(.7)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 420, easing: EASE });
+    countUps(view);
+    drawCharts(view);
+  }
+  function countUps(root) {
+    if (!CAN_ANIM) return;
+    root.querySelectorAll('[data-count]').forEach(function (el) {
+      var target = +el.dataset.count, b = el.querySelector('b'), sp = el.querySelector('span');
+      if (!isFinite(target) || Math.abs(target) < 1) return;
+      var t0 = performance.now(), dur = 800;
+      (function step(t) {
+        var k = Math.min(1, Math.max(0, (t - t0) / dur)), e = 1 - Math.pow(1 - k, 4);
+        var p = moneyParts(C.round2(target * e));
+        b.textContent = p[0]; sp.textContent = p[1];
+        if (k < 1 && document.body.contains(el)) requestAnimationFrame(step);
+      })(t0);
+    });
+  }
+  function drawCharts(root, quick) {
+    if (!CAN_ANIM) return;
+    var d = quick ? 0 : 180;
+    var ln = root.querySelector('.ch-line');
+    if (ln) {
+      anim(ln, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 1000, delay: d, easing: EASE, fill: 'backwards' });
+      anim(root.querySelector('.ch-area'), [{ opacity: 0 }, { opacity: 1 }], { duration: 700, delay: d + 400, fill: 'backwards' });
+      root.querySelectorAll('.ch-dot').forEach(function (c) { anim(c, [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 520, delay: d + 750, easing: SPRING, fill: 'backwards' }); });
+      anim(root.querySelector('.tip'), [{ opacity: 0, transform: 'translateX(-50%) translateY(6px)' }, { opacity: 1, transform: 'translateX(-50%)' }], { duration: 400, delay: d + 850, easing: EASE, fill: 'backwards' });
+    }
+    root.querySelectorAll('.donut circle').forEach(function (c, i) {
+      var fin = c.getAttribute('stroke-dasharray'), circ = fin.split(' ')[1];
+      anim(c, [{ strokeDasharray: '0 ' + circ }, { strokeDasharray: fin }], { duration: 750, delay: d + i * 70, easing: EASE, fill: 'backwards' });
+    });
+    root.querySelectorAll('.bars .p i').forEach(function (b, i) {
+      anim(b, [{ transform: 'scaleY(0)' }, { transform: 'scaleY(1)' }], { duration: 650, delay: d + i * 35, easing: SPRING, fill: 'backwards' });
+    });
+    root.querySelectorAll('.bar i').forEach(function (b, i) {
+      anim(b, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 700, delay: d + Math.min(i, 10) * 40, easing: EASE, fill: 'backwards' });
+    });
+  }
+  // βγάζει ένα στοιχείο με «σβήσιμο» και μετά τρέχει το fn
+  function animateOut(el, fn) {
+    var a = el && anim(el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' });
+    if (a) a.onfinish = fn; else fn();
+  }
+  function goTab(tab, dirOverride) {
+    var from = TABS.indexOf(ui.tab), to = TABS.indexOf(tab);
+    closeSheet();
+    if (from === to) { window.scrollTo({ top: 0, behavior: REDUCE ? 'auto' : 'smooth' }); return; }
+    ui.tab = tab; ui.catFilter = null;
+    window.scrollTo(0, 0);
+    render({ enter: true, dir: dirOverride || (to > from ? 1 : -1) });
   }
 
   // ---------- φύλλα (sheets) ----------
+  var sheetClosing = null;
   function openSheet(html) {
-    document.getElementById('sheet').innerHTML = '<div class="grab"></div>' + html;
-    document.getElementById('sheetWrap').hidden = false;
-    document.getElementById('sheet').scrollTop = 0;
+    var wrap = document.getElementById('sheetWrap'), sheet = document.getElementById('sheet');
+    var wasHidden = wrap.hidden || !!sheetClosing;
+    if (sheetClosing) { sheetClosing = null; wrap.getAnimations && wrap.getAnimations().forEach(function (a) { a.cancel(); }); sheet.getAnimations && sheet.getAnimations().forEach(function (a) { a.cancel(); }); }
+    sheet.innerHTML = '<div class="grab"></div>' + html;
+    sheet.style.transform = '';
+    wrap.hidden = false;
+    if (wasHidden) {
+      sheet.scrollTop = 0;
+      anim(wrap, [{ backgroundColor: 'rgba(0,0,0,0)' }, { backgroundColor: 'rgba(0,0,0,.5)' }], { duration: 300, easing: 'ease-out' });
+      anim(sheet, [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }], { duration: 520, easing: EASE });
+    }
   }
-  function closeSheet() {
-    document.getElementById('sheetWrap').hidden = true;
-    document.getElementById('sheet').innerHTML = '';
+  function closeSheet(fromY) {
+    var wrap = document.getElementById('sheetWrap'), sheet = document.getElementById('sheet');
     ui.form = null; ui.confirm = null;
+    if (wrap.hidden || sheetClosing) return;
+    var finish = function () { wrap.hidden = true; sheet.innerHTML = ''; sheet.style.transform = ''; };
+    if (!CAN_ANIM) return finish();
+    var a = anim(sheet, [{ transform: 'translateY(' + (fromY || 0) + 'px)' }, { transform: 'translateY(100%)' }], { duration: 280, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+    var b = anim(wrap, [{ opacity: 1 }, { opacity: 0 }], { duration: 280, fill: 'forwards' });
+    sheetClosing = a;
+    a.onfinish = function () {
+      if (sheetClosing !== a) return;
+      sheetClosing = null; finish(); a.cancel(); if (b) b.cancel();
+    };
   }
+  // τράβηγμα του φύλλου προς τα κάτω για να κλείσει
+  (function () {
+    var sheet = document.getElementById('sheet'), y0 = 0, t0 = 0, dy = 0, drag = false, ok = false;
+    sheet.addEventListener('touchstart', function (e) {
+      var tag = e.target.tagName;
+      ok = e.touches.length === 1 && sheet.scrollTop <= 0 && !/INPUT|SELECT|TEXTAREA/.test(tag);
+      drag = false; dy = 0;
+      if (ok) { y0 = e.touches[0].clientY; t0 = Date.now(); }
+    }, { passive: true });
+    sheet.addEventListener('touchmove', function (e) {
+      if (!ok) return;
+      var d = e.touches[0].clientY - y0;
+      if (!drag && d > 6 && sheet.scrollTop <= 0) drag = true;
+      if (!drag) { if (d < -6) ok = false; return; }
+      e.preventDefault();
+      dy = Math.max(0, d);
+      sheet.style.transform = 'translateY(' + dy + 'px)';
+    }, { passive: false });
+    function end() {
+      if (!drag) return;
+      drag = false;
+      var v = dy / Math.max(1, Date.now() - t0);
+      if (dy > 120 || v > 0.6) closeSheet(dy);
+      else { anim(sheet, [{ transform: 'translateY(' + dy + 'px)' }, { transform: 'translateY(0)' }], { duration: 420, easing: SPRING }); sheet.style.transform = ''; }
+    }
+    sheet.addEventListener('touchend', end, { passive: true });
+    sheet.addEventListener('touchcancel', end, { passive: true });
+  })();
+
+  // swipe αριστερά/δεξιά για αλλαγή καρτέλας: το περιεχόμενο ακολουθεί το δάχτυλο
+  (function () {
+    var view = document.getElementById('view'), sx = 0, sy = 0, st = 0, lock = null, dx = 0, on = false;
+    function reset() { view.style.transform = ''; view.style.opacity = ''; updateTabbar(); }
+    view.addEventListener('touchstart', function (e) {
+      on = e.touches.length === 1 && document.getElementById('sheetWrap').hidden && !ui.locked;
+      if (!on) return;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); lock = null; dx = 0;
+    }, { passive: true });
+    view.addEventListener('touchmove', function (e) {
+      if (!on) return;
+      var mx = e.touches[0].clientX - sx, my = e.touches[0].clientY - sy;
+      if (lock === null) {
+        if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
+        lock = Math.abs(mx) > Math.abs(my) * 1.3 ? 'x' : 'y';
+      }
+      if (lock !== 'x') return;
+      var i = TABS.indexOf(ui.tab), edge = (mx > 0 && i === 0) || (mx < 0 && i === TABS.length - 1);
+      dx = edge ? mx / 4 : mx; // «λάστιχο» στις άκρες
+      var w = window.innerWidth;
+      view.style.transform = 'translateX(' + dx + 'px)';
+      view.style.opacity = String(1 - Math.min(Math.abs(dx) / w, 1) * 0.4);
+      if (!edge) updateTabbar(-dx / w);
+    }, { passive: true });
+    function end() {
+      if (!on) return;
+      on = false;
+      if (lock !== 'x') return;
+      var i = TABS.indexOf(ui.tab), w = window.innerWidth, v = Math.abs(dx) / Math.max(1, Date.now() - st);
+      var ni = dx < 0 ? i + 1 : i - 1;
+      var go = (Math.abs(dx) > w * 0.22 || (v > 0.45 && Math.abs(dx) > 30)) && ni >= 0 && ni < TABS.length;
+      if (!CAN_ANIM) { reset(); if (go) goTab(TABS[ni]); return; }
+      if (go) {
+        var dir = dx < 0 ? 1 : -1, op = view.style.opacity;
+        view.style.transform = 'translateX(' + (-dir * w * 0.45) + 'px)'; view.style.opacity = '0';
+        var a = anim(view, [{ transform: 'translateX(' + dx + 'px)', opacity: op }, { transform: 'translateX(' + (-dir * w * 0.45) + 'px)', opacity: 0 }], { duration: 150, easing: 'ease-in' });
+        var done = function () { view.style.transform = ''; view.style.opacity = ''; goTab(TABS[ni], dir); };
+        if (a) a.onfinish = done; else done();
+      } else {
+        anim(view, [{ transform: 'translateX(' + dx + 'px)', opacity: view.style.opacity || 1 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 420, easing: SPRING });
+        reset();
+      }
+    }
+    view.addEventListener('touchend', end, { passive: true });
+    view.addEventListener('touchcancel', end, { passive: true });
+  })();
 
   function options(list, sel) {
     return list.map(function (x) { return '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
@@ -628,7 +805,7 @@
     var res = C.importRecords(state, text || '', now());
     if (!res.found) {
       ui.importMsg = { kind: 'warn', text: 'Δεν βρήκα καταγραφές στο πρόχειρο. Μήπως αντέγραψες κάτι άλλο μετά;', fallback: true };
-      render(); return;
+      render(); popNote(); return;
     }
     save();
     if (!res.newRecords) ui.importMsg = { kind: 'ok', text: '✓ Όλα ενημερωμένα, καμία νέα καταγραφή.' };
@@ -639,11 +816,23 @@
       if (res.empty) msg += ' · ' + res.empty + ' που δεν κατάλαβε';
       ui.importMsg = { kind: 'ok', text: msg };
     }
+    var wasHome = ui.tab === 'home';
     ui.tab = 'home';
-    render();
-    setTimeout(function () { if (ui.importMsg && ui.importMsg.kind === 'ok') { ui.importMsg = null; if (ui.tab === 'home') render(); } }, 8000);
+    render(wasHome ? {} : { enter: true, dir: -1 });
+    popNote();
+    setTimeout(function () {
+      if (!(ui.importMsg && ui.importMsg.kind === 'ok')) return;
+      var n = document.querySelector('#view .note.ok');
+      var go = function () { ui.importMsg = null; if (ui.tab === 'home') render(); };
+      if (n && ui.tab === 'home') animateOut(n, go); else go();
+    }, 8000);
+  }
+  function popNote() {
+    anim(document.querySelector('#view .note'), [{ opacity: 0, transform: 'translateY(-8px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 480, easing: SPRING });
   }
   function doImport() {
+    var ic0 = document.querySelector('#view .import .ic');
+    anim(ic0, [{ transform: 'scale(1)' }, { transform: 'scale(.82)' }, { transform: 'scale(1)' }], { duration: 380, easing: SPRING });
     if (!navigator.clipboard || !navigator.clipboard.readText) {
       ui.importMsg = { kind: 'warn', text: 'Δεν μπορώ να διαβάσω το πρόχειρο εδώ.', fallback: true }; render(); return;
     }
@@ -722,7 +911,14 @@
       '<form data-form="pin"><input id="pinIn" class="inp" inputmode="numeric" type="password" placeholder="ή κωδικός ανάγκης" autocomplete="off" aria-label="Κωδικός ανάγκης"><button class="btn sm ghost" type="submit">OK</button></form>';
     el.hidden = false; ui.locked = true;
   }
-  function unlocked() { document.getElementById('lock').hidden = true; ui.locked = false; }
+  function unlocked() {
+    var el = document.getElementById('lock');
+    ui.locked = false;
+    var a = anim(el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(1.06)' }], { duration: 320, easing: EASE, fill: 'forwards' });
+    var done = function () { el.hidden = true; if (a) a.cancel(); };
+    if (a) a.onfinish = done; else done();
+    render({ enter: true });
+  }
   function doUnlock() {
     var l = state.settings.lock;
     if (!l) return unlocked();
@@ -734,23 +930,26 @@
 
   // ---------- χειριστές ----------
   var ACT = {
-    tab: function (el) { ui.tab = el.dataset.tab; ui.catFilter = null; closeSheet(); render(); window.scrollTo(0, 0); },
+    tab: function (el) { goTab(el.dataset.tab); },
     month: function (el) {
       var m = C.addMonths(ui.month, +el.dataset.d);
       if (m > curYm()) return;
-      ui.month = m; ui.catFilter = null; render();
+      ui.month = m; ui.catFilter = null; window.scrollTo(0, 0); render({ enter: true, dir: +el.dataset.d });
     },
-    period: function (el) { ui.period = el.dataset.v; render(); },
+    period: function (el) { ui.period = el.dataset.v; render({ redraw: true }); },
     day: function (el) { ui.weekDay = +el.dataset.i; render(); },
     cat: function (el) { ui.catFilter = ui.catFilter === el.dataset.name ? null : el.dataset.name; render(); },
     import: doImport,
     importFile: function () { document.getElementById('fileImport').click(); },
     resolve: function (el) {
-      var tx = C.resolvePending(state, el.dataset.pid, el.dataset.name, true);
-      if (tx) { save(); toast('✓ ' + (tx.note || tx.category) + ' → ' + tx.category); render(); }
+      var pid = el.dataset.pid, name = el.dataset.name;
+      animateOut(el.closest('.card'), function () {
+        var tx = C.resolvePending(state, pid, name, true);
+        if (tx) { save(); toast('✓ ' + (tx.note || tx.category) + ' → ' + tx.category); render(); }
+      });
     },
     pendingOther: function (el) { openPendingTx(el.dataset.pid); },
-    pendingDrop: function (el) { C.dismissPending(state, el.dataset.pid); save(); render(); toast('Απορρίφθηκε'); },
+    pendingDrop: function (el) { var pid = el.dataset.pid; animateOut(el.closest('.card'), function () { C.dismissPending(state, pid); save(); render(); toast('Απορρίφθηκε'); }); },
     edit: function (el) { openTx(el.dataset.id); },
     mic: openMic,
     runShortcut: function () { closeSheet(); location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT_NAME); },
@@ -893,8 +1092,8 @@
   document.querySelectorAll('[data-icon]').forEach(function (el) {
     el.outerHTML = ic(el.dataset.icon, +(el.dataset.size || 19));
   });
-  if (state.settings.lock) showLock();
-  render();
+  document.addEventListener('touchstart', function () {}, { passive: true }); // ενεργοποιεί το :active στο iOS
+  if (state.settings.lock) { showLock(); render(); } else render({ enter: true });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
 })();

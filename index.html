@@ -36,7 +36,7 @@ a{color:var(--link);text-decoration:none}
 #bg .b3{left:20%;bottom:-150px;width:400px;height:360px;background:radial-gradient(closest-side,rgba(130,60,220,.42),rgba(130,60,220,0))}
 #bg svg{position:absolute;inset:0;width:100%;height:100%;opacity:.07}
 
-#view{position:relative;z-index:1;padding:calc(var(--sat) + 14px) 20px calc(var(--sab) + 110px);display:flex;flex-direction:column;gap:12px;max-width:520px;margin:0 auto}
+#view{position:relative;z-index:1;touch-action:pan-y;padding:calc(var(--sat) + 14px) 20px calc(var(--sab) + 110px);display:flex;flex-direction:column;gap:12px;max-width:520px;margin:0 auto}
 
 .glass{background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px)}
 .card{border-radius:28px;padding:18px;display:flex;flex-direction:column;gap:10px}
@@ -123,9 +123,11 @@ a{color:var(--link);text-decoration:none}
 .bars .p i{width:12px;border-radius:6px;min-height:2px}
 
 #tabbar{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:0 20px calc(var(--sab) + 14px);display:flex;gap:10px;align-items:center;max-width:520px;margin:0 auto}
-#tabbar nav{flex:1;height:62px;border-radius:31px;padding:0 6px;background:rgba(22,20,36,.62);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center}
-#tabbar nav button{height:50px;margin:0 2px;border-radius:25px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:rgba(255,255,255,.66);font-size:10px}
-#tabbar nav button[aria-current="page"]{background:rgba(255,255,255,.14);color:#fff}
+#tabbar nav{position:relative;flex:1;height:62px;border-radius:31px;padding:0 6px;background:rgba(22,20,36,.62);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center}
+#tabbar .ind{position:absolute;left:6px;top:6px;bottom:6px;width:calc((100% - 12px) / 4);transition:transform .55s cubic-bezier(.34,1.32,.64,1);pointer-events:none}
+#tabbar .ind::before{content:"";position:absolute;inset:0 2px;border-radius:25px;background:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+#tabbar nav button{position:relative;z-index:1;transition:color .3s;height:50px;margin:0 2px;border-radius:25px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:rgba(255,255,255,.66);font-size:10px}
+#tabbar nav button[aria-current="page"]{color:#fff}
 #mic{width:60px;height:60px;border-radius:50%;border:1px solid rgba(200,190,255,.5);background:var(--accent);box-shadow:0 0 34px rgba(123,108,255,.6);color:var(--accent-ink);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 
 #sheetWrap{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
@@ -152,8 +154,21 @@ a{color:var(--link);text-decoration:none}
 .code{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:2px 6px;white-space:nowrap}
 pre.prompt{white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:11px;line-height:1.45;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:12px;max-height:220px;overflow:auto;margin:0;color:rgba(255,255,255,.82)}
 
-#toast{position:fixed;left:50%;top:calc(var(--sat) + 12px);transform:translateX(-50%) translateY(-20px);z-index:30;padding:10px 16px;border-radius:999px;background:rgba(30,28,48,.95);border:1px solid var(--line);font-size:14px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;max-width:calc(100% - 40px);text-align:center}
-#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast{position:fixed;left:50%;top:calc(var(--sat) + 12px);transform:translateX(-50%) translateY(-24px) scale(.9);z-index:30;padding:10px 16px;border-radius:999px;background:rgba(30,28,48,.95);border:1px solid var(--line);font-size:14px;opacity:0;transition:opacity .25s,transform .5s cubic-bezier(.34,1.56,.64,1);pointer-events:none;max-width:calc(100% - 40px);text-align:center}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}
+
+/* πάτημα: ελαφριά συμπίεση όπως στο iOS */
+.btn,.chip,.tile,.cat-tile,.mini,.import,.icon-btn,.day,#mic,.x,.seg button,#tabbar nav button{transition:transform .2s cubic-bezier(.22,1,.36,1),background-color .25s,color .25s,opacity .2s}
+.btn:active,.chip:active,.tile:active,.cat-tile:active,.mini:active,.import:active,.icon-btn:active,.day:active,.x:active,.seg button:active{transform:scale(.95)}
+#mic:active{transform:scale(.9)}
+#tabbar nav button:active{transform:scale(.9)}
+.row{transition:opacity .15s,background-color .2s;border-radius:14px}
+.row:active{opacity:.55}
+.bars .p i{transform-origin:bottom}
+.bar i{transform-origin:left}
+#lock .face{animation:breathe 2.6s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.06);box-shadow:0 0 40px rgba(123,108,255,.45)}}
+@media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 
 #lock{position:fixed;inset:0;z-index:40;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:30px}
 #lock .face{width:84px;height:84px;border-radius:50%;display:flex;align-items:center;justify-content:center}
@@ -167,6 +182,7 @@ pre.prompt{white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-si
 
 <div id="tabbar">
   <nav class="glass" aria-label="Κύριο μενού">
+    <span class="ind" aria-hidden="true"></span>
     <button data-act="tab" data-tab="home"><span data-icon="home"></span>Αρχική</button>
     <button data-act="tab" data-tab="expenses"><span data-icon="out"></span>Έξοδα</button>
     <button data-act="tab" data-tab="income"><span data-icon="in"></span>Έσοδα</button>
