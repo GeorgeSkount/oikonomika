@@ -13,13 +13,14 @@
     expense: ['Σούπερ μάρκετ', 'Φαγητό', 'Καφές', 'Βενζίνη', 'Μεταφορές', 'Λογαριασμοί', 'Ψώνια', 'Ρούχα', 'Ηλεκτρονικά', 'Υγεία', 'Διασκέδαση', 'Σπίτι', 'Συνδρομές', 'Δώρα', 'Άλλο'],
     income: ['Μισθός', 'Πληρωμές εργασίας', 'Δώρα', 'Επιστροφές', 'Άλλο']
   };
-  var DEFAULT_WALLETS = [{ name: 'Πορτοφόλι', initial: 0 }, { name: 'Στην άκρη', initial: 0 }];
+  var DEFAULT_WALLETS = [{ name: 'Πορτοφόλι', initial: 0 }, { name: 'Στην άκρη', initial: 0 }, { name: 'Εθνική', initial: 0 }, { name: 'Eurobank', initial: 0 }];
+  var STATE_VERSION = 2;
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   function defaultState() {
     return {
-      v: 1,
+      v: STATE_VERSION,
       tx: [],
       pending: [],
       categories: clone(DEFAULT_CATEGORIES),
@@ -38,6 +39,14 @@
     if (!s.categories.expense) s.categories.expense = d.categories.expense;
     if (!s.categories.income) s.categories.income = d.categories.income;
     if (!Array.isArray(s.wallets) || !s.wallets.length) s.wallets = d.wallets;
+    // v2: πρόσθεσε τους τραπεζικούς λογαριασμούς μία φορά (αν τους σβήσεις αργότερα, δεν ξαναμπαίνουν)
+    if (!(s.v >= 2)) {
+      ['Εθνική', 'Eurobank'].forEach(function (n) {
+        var has = s.wallets.some(function (w) { return norm(w.name) === norm(n); });
+        if (!has) s.wallets.push({ name: n, initial: 0 });
+      });
+      s.v = 2;
+    }
     return s;
   }
 
@@ -100,7 +109,7 @@
     if (!NF) NF = new Intl.NumberFormat('el-GR', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
     var s;
     try { s = NF.format(Math.abs(n)); } catch (e) { s = Math.abs(n).toFixed(2).replace('.', ','); }
-    s += ' €';
+    s += '\u00a0€'; // αδιάσπαστο κενό: το € δεν πέφτει ποτέ μόνο του σε νέα γραμμή
     if (Math.abs(n) < 0.005) return s;
     if (sign === '+') return '+' + s;
     if (sign === '-') return '−' + s;
@@ -125,9 +134,12 @@
     if (other >= 0) list.splice(other, 0, c); else list.push(c);
     return c;
   }
+  var WALLET_ALIASES = { 'γιουρομπανκ': 'eurobank', 'γιουρο μπανκ': 'eurobank', 'euro bank': 'eurobank', 'εθνικη τραπεζα': 'εθνικη', 'nbg': 'εθνικη', 'ετε': 'εθνικη' };
   function findWallet(state, name) {
     var n = norm(name);
     if (!n) return null;
+    n = n.replace(/^(η |τη |την |στη |στην |απο τη |απο την )/, '');
+    if (WALLET_ALIASES[n]) n = WALLET_ALIASES[n];
     for (var i = 0; i < state.wallets.length; i++) if (norm(state.wallets[i].name) === n) return state.wallets[i].name;
     // «άκρη» → «Στην άκρη», «πορτοφολι μου» → «Πορτοφόλι»
     for (var j = 0; j < state.wallets.length; j++) {
@@ -381,6 +393,27 @@
       return { name: w.name, initial: +w.initial || 0, balance: round2(b) };
     });
   }
+  // Έξοδα / έσοδα / μεταφορές ανά λογαριασμό σε ένα διάστημα
+  function walletFlows(state, from, to) {
+    return state.wallets.map(function (w) {
+      var f = { name: w.name, expense: 0, income: 0, transferIn: 0, transferOut: 0 };
+      state.tx.forEach(function (t) {
+        if (t.date < from || t.date > to) return;
+        if (t.type === 'expense' && t.wallet === w.name) f.expense += t.amount;
+        else if (t.type === 'income' && t.wallet === w.name) f.income += t.amount;
+        else if (t.type === 'transfer') { if (t.wallet === w.name) f.transferOut += t.amount; if (t.to === w.name) f.transferIn += t.amount; }
+      });
+      ['expense', 'income', 'transferIn', 'transferOut'].forEach(function (k) { f[k] = round2(f[k]); });
+      return f;
+    });
+  }
+  // «Πόσα έχω τώρα»: ρυθμίζει το αρχικό ποσό ώστε το υπόλοιπο να βγαίνει όσο λες
+  function setWalletBalance(state, idx, value) {
+    var w = state.wallets[idx];
+    if (!w || !isFinite(value)) return;
+    var cur = walletBalances(state)[idx].balance;
+    w.initial = round2((+w.initial || 0) + (value - cur));
+  }
   function pctChange(cur, prev) { return prev > 0 ? Math.round((cur - prev) / prev * 100) : null; }
   function periodRange(period, today, ymSel) {
     if (period === 'day') { var d = ymd(today); return [d, d]; }
@@ -409,12 +442,24 @@
       '{"type":"expense|income|transfer","amount":8.8,"note":"σύντομη περιγραφή, π.χ. Πίτες","category":"...","date":"YYYY-MM-DD","wallet":"' + wallets[0] + '","to":"<μόνο για transfer>","confident":true,"suggest":[]}',
       '',
       'Κανόνες:',
-      '- Ποσά: «2,60», «2.60», «δύο και εξήντα», «2 ευρώ και 60 λεπτά» → 2.6 (αριθμός).',
+      '- Ποσά: «2,60», «2.60», «δύο και εξήντα», «3 και 60», «2 ευρώ και 60 λεπτά» → αριθμός με δεκαδικά (2.6, 3.6).',
+      '- «Χ και Υ» με Υ από 1 έως 99 σημαίνει ΠΑΝΤΑ ευρώ και λεπτά: «80 και 50» → 80.5, «120 και 75» → 120.75. ΔΕΝ είναι δύο ποσά. Δύο ξεχωριστά ποσά μόνο όταν λέω δύο πράγματα («καφέ 3 και τυρόπιτα 2») ή «ευρώ» μετά από κάθε ποσό («80 ευρώ και 50 ευρώ»).',
       '- «πήρα, αγόρασα, ξόδεψα, πλήρωσα, έδωσα» για πράγματα → expense. «πληρώθηκα, έλαβα, μου έδωσαν, μπήκαν, πήρα Χ ευρώ από κάποιον» → income.',
-      '- «έβαλα Χ στην άκρη» → transfer από «' + wallets[0] + '» προς «Στην άκρη». «πήρα Χ από την άκρη» → transfer από «Στην άκρη» προς «' + wallets[0] + '».',
       '- Πολλά πράγματα σε μία φράση → ένα στοιχείο για το καθένα, με το δικό του ποσό.',
+      '',
+      'Λογαριασμοί (wallet): ' + wallets.join(', ') + '. Γράφε το όνομα ΑΚΡΙΒΩΣ έτσι.',
+      '- Αν δεν λέω από πού πλήρωσα → wallet «' + wallets[0] + '». Αυτό ισχύει πάντα για το σκέτο «ξόδεψα/πήρα/πλήρωσα».',
+      '- Αν λέω από πού, το wallet είναι αυτός ο λογαριασμός: ' + wallets.slice(1).map(function (n) { return '«από ' + n + '»'; }).join(', ') + ', «με την κάρτα της …», «με τα λεφτά της άκρης» κ.λπ. Π.χ. «πήρα ακουστικά 70 από την Εθνική» → expense, wallet «Εθνική».',
+      '- Το ίδιο για έσοδα: «πληρώθηκα 1000 στην Εθνική» → income, wallet «Εθνική». Χωρίς λογαριασμό → «' + wallets[0] + '».',
+      '- Αγορά με λεφτά από συγκεκριμένο λογαριασμό είναι expense με αυτό το wallet, ΟΧΙ μεταφορά.',
+      '- Μεταφορές μεταξύ λογαριασμών (type «transfer», wallet = από πού, to = προς πού):',
+      '  «έβαλα 50 στην άκρη» → από «' + wallets[0] + '» προς «Στην άκρη».',
+      '  «πήρα 50 από την άκρη» (χωρίς να αγοράσω κάτι) → από «Στην άκρη» προς «' + wallets[0] + '».',
+      '  «σήκωσα/έβγαλα 100 από την Εθνική» (ΑΤΜ) → από «Εθνική» προς «' + wallets[0] + '».',
+      '  «κατέθεσα 200 στη Eurobank» → από «' + wallets[0] + '» προς «Eurobank».',
+      '  «μετέφερα 300 από την Εθνική στη Eurobank» → από «Εθνική» προς «Eurobank».',
+      '',
       '- Ημερομηνία: αν δεν λέω, η σημερινή. «χθες», «προχθές», «την Παρασκευή» (η πιο πρόσφατη που πέρασε), «στις 15» (αυτού του μήνα· αν είναι μελλοντική, του προηγούμενου), «15 Ιουλίου» (φέτος· αν είναι μελλοντική, πέρσι).',
-      '- Πορτοφόλια: ' + wallets.join(', ') + '. Προεπιλογή: ' + wallets[0] + '.',
       '- Κατηγορίες εξόδων: ' + state.categories.expense.join(', ') + '.',
       '- Κατηγορίες εσόδων: ' + state.categories.income.join(', ') + '.',
       '- Δεν σου λέω κατηγορία· τη διαλέγεις εσύ από τις παραπάνω. Αν είσαι σίγουρος: confident:true. Αν δεν είσαι σίγουρος ή δεν ταιριάζει καμία: confident:false, στο category βάλε την καλύτερη πρόταση και στο suggest 1–2 εναλλακτικές (μπορεί και νέα σύντομη ονομασία, π.χ. «Οδοντίατρος»).',
@@ -423,7 +468,7 @@
       '  «διόρθωσε το τελευταίο σε 3 ευρώ» → {"op":"edit_last","amount":3} · «…βάλ\' το στο Φαγητό» → {"op":"edit_last","category":"Φαγητό"}',
       '  «σβήσε το τελευταίο» → {"op":"delete_last"}',
       '- Αν δεν καταλαβαίνεις ποσό ή τι εννοώ: ok:false, items:[], και summary «Δεν κατάλαβα: <φράση>. Ξαναπές το.»',
-      '- summary: σύντομη επιβεβαίωση στα ελληνικά, μία γραμμή ανά στοιχείο, π.χ. «Πίτες · 8,80 € · Φαγητό · σήμερα». Για έσοδο βάλε + μπροστά στο ποσό. Αν η κατηγορία είναι αβέβαιη γράψε «(;)» δίπλα της. Για εντολή γράψε τι θα γίνει.',
+      '- summary: σύντομη επιβεβαίωση στα ελληνικά, μία γραμμή ανά στοιχείο, π.χ. «Πίτες · 8,80 € · Φαγητό · σήμερα». Για έσοδο βάλε + μπροστά στο ποσό. Αν ο λογαριασμός ΔΕΝ είναι «' + wallets[0] + '», πρόσθεσε «· από <λογαριασμό>» (για έσοδο «· στην <λογαριασμό>»). Για μεταφορά γράψε «Α → Β · ποσό». Αν η κατηγορία είναι αβέβαιη γράψε «(;)» δίπλα της. Για εντολή γράψε τι θα γίνει.',
       ''
     ].join('\n');
   }
@@ -439,6 +484,7 @@
     resolvePending: resolvePending, dismissPending: dismissPending, upsertTx: upsertTx, deleteTx: deleteTx,
     sum: sum, txOf: txOf, monthRange: monthRange, txOfMonth: txOfMonth, monthSummary: monthSummary,
     byCategory: byCategory, dayTotals: dayTotals, monthSeries: monthSeries, walletBalances: walletBalances,
+    walletFlows: walletFlows, setWalletBalance: setWalletBalance,
     pctChange: pctChange, periodRange: periodRange, sortTx: sortTx, buildPrompt: buildPrompt
   };
   root.Core = Core;

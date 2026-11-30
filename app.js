@@ -61,8 +61,15 @@
     edit: '<path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
-    file: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/>'
+    file: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/>',
+    bank: '<path d="M3 10 12 4l9 6M5 10v8M9.7 10v8M14.3 10v8M19 10v8M3 20h18"/>'
   };
+  function walletIcon(name) {
+    var n = C.norm(name);
+    if (n.indexOf('ακρη') >= 0 || n.indexOf('κουμπαρ') >= 0) return 'safe';
+    if (n.indexOf('πορτοφ') >= 0) return 'wallet';
+    return 'bank';
+  }
   function ic(name, size, color) {
     size = size || 18;
     return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="' + (color || 'currentColor') +
@@ -94,6 +101,7 @@
   function now() { return new Date(); }
   function todayYmd() { return C.ymd(now()); }
   function curYm() { return C.ym(todayYmd()); }
+  function monthAcc(i) { return C.MONTHS_NOM[i].replace(/ς$/, ''); } // «τον Νοέμβριο»
   function monthLabel(ymStr) { var p = ymStr.split('-'); return C.MONTHS_NOM[+p[1] - 1] + ' ' + p[0]; }
   function dayLabel(d) {
     var t = todayYmd();
@@ -218,13 +226,25 @@
       '<div class="days">' + days + '</div></div>';
   }
 
-  function walletTiles() {
-    var bal = C.walletBalances(state);
-    return '<div class="grid2">' + bal.map(function (w, i) {
-      var cls = i === 0 ? 'g-accent' : (i === 1 ? 'g-blue' : 'glass');
-      return '<button class="tile ' + cls + '" data-act="wallet" data-name="' + esc(w.name) + '"><span class="l"><span>' + esc(w.name) + '</span>' + ic(i === 1 ? 'safe' : 'wallet') + '</span>' +
-        '<span class="v">' + money(w.balance) + '</span></button>';
-    }).join('') + '</div>';
+  // «Τα χρήματά μου»: σύνολο σε όλους τους λογαριασμούς + ο καθένας χωριστά
+  function moneyCard() {
+    var bal = C.walletBalances(state), r = C.monthRange(curYm());
+    var flows = C.walletFlows(state, r[0], r[1]);
+    var total = C.round2(bal.reduce(function (a, w) { return a + w.balance; }, 0));
+    var spent = C.round2(flows.reduce(function (a, f) { return a + f.expense; }, 0));
+    var monthShort = C.MONTHS_SHORT[now().getMonth()];
+    var rows = bal.map(function (w, i) {
+      var f = flows[i];
+      return '<button class="row" data-act="wallet" data-name="' + esc(w.name) + '">' +
+        '<span class="ic">' + ic(walletIcon(w.name), 18) + '</span>' +
+        '<span class="t"><b>' + esc(w.name) + '</b><span>' + (f.expense ? 'έξοδα ' + monthShort + ': ' + money(f.expense, '-') : 'χωρίς έξοδα τον ' + monthAcc(now().getMonth())) + '</span></span>' +
+        '<span class="a" style="font-weight:600' + (w.balance < 0 ? ';color:#ff9d9d' : '') + '">' + money(w.balance) + '</span></button>';
+    }).join('');
+    return '<div class="card glass">' +
+      '<div class="h-row"><h2 class="h2">Τα χρήματά μου</h2><span class="pill">' + bal.length + ' λογαριασμοί</span></div>' +
+      '<div><div class="small muted">Σύνολο σε όλους</div>' + bigMoney(total) + '</div>' +
+      '<div class="stats-row"><span>Ξόδεψες τον ' + monthAcc(now().getMonth()) + ' <b>' + money(spent, '-') + '</b> από όλους</span></div>' +
+      '<div style="display:flex;flex-direction:column;margin-top:2px">' + rows + '</div></div>';
   }
 
   // ---------- οθόνες ----------
@@ -240,7 +260,7 @@
         (ui.importMsg.fallback ? '<button class="act" data-act="importFile">Από αρχείο</button>' : '') + '</div>';
     }
     if (!state.tx.length && !state.pending.length && !state.settings.guideSeen) {
-      h += '<div class="card glass"><h2 class="h2">Ξεκίνα από εδώ</h2><div class="small muted" style="line-height:1.45">Στήσε τη Συντόμευση «Καταγραφή» και το κουμπί στην κλειδωμένη οθόνη. Θέλει περίπου 10 λεπτά.</div>' +
+      h += '<div class="card glass"><h2 class="h2">Ξεκίνα από εδώ</h2><div class="small muted" style="line-height:1.45">Γράψε πόσα έχεις σε κάθε λογαριασμό (⚙︎ πάνω δεξιά) και στήσε τη Συντόμευση «Καταγραφή» με το κουμπί στην κλειδωμένη οθόνη. Θέλει περίπου 10 λεπτά.</div>' +
         '<button class="btn primary" data-act="guide">' + ic('book') + 'Οδηγός στησίματος</button></div>';
     }
     var lb = state.settings.lastBackup;
@@ -254,8 +274,8 @@
       '<button class="mini" data-act="tab" data-tab="income"><span class="l">Έσοδα' + ic('arrowDL', 14, '#7FE0C8') + '</span><span class="v inc">' + money(s.income, '+') + '</span></button>' +
       '<button class="mini" data-act="tab" data-tab="expenses"><span class="l">Έξοδα' + ic('arrowUR', 14, '#c4bcff') + '</span><span class="v">' + money(s.expense, '-') + '</span></button>' +
       '</div></div>';
+    h += moneyCard();
     h += weekChart();
-    h += walletTiles();
     return h;
   }
 
@@ -374,6 +394,19 @@
       '<div class="tile glass"><span class="l">Ακριβότερη μέρα</span><span class="v">' + (best ? money(best.total) : '—') + '</span>' +
       (best ? '<span class="small muted">' + esc(dayLabel(best.date)) + '</span>' : '') + '</div></div>';
 
+    // ανά λογαριασμό
+    var fl = C.walletFlows(state, r[0], r[1]);
+    var fmax = Math.max.apply(null, fl.map(function (x) { return x.expense; }).concat([0.01]));
+    var incTotal = C.sum(inc);
+    h += '<div class="card glass"><div class="h-row"><h2 class="h2">Ανά λογαριασμό</h2><span class="small muted">' + esc(rangeLbl) + '</span></div>' +
+      '<div class="stats-row"><span>Έξοδα από όλους <b>' + money(total, '-') + '</b></span><span>Έσοδα σε όλους <b class="inc">' + money(incTotal, '+') + '</b></span></div>' +
+      fl.map(function (x) {
+        return '<button style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%" data-act="wallet" data-name="' + esc(x.name) + '">' +
+          '<span class="h-row" style="font-size:13px;width:100%"><span style="display:flex;gap:8px;align-items:center">' + ic(walletIcon(x.name), 16) + esc(x.name) + '</span>' +
+          '<span>' + money(x.expense, '-') + (x.income ? ' <span class="inc small">' + money(x.income, '+') + '</span>' : '') + '</span></span>' +
+          '<span class="bar" style="width:100%"><i style="width:' + (x.expense ? Math.max(2, Math.round(x.expense / fmax * 100)) : 0) + '%;background:var(--accent)"></i></span></button>';
+      }).join('') + '</div>';
+
     // όλες οι κατηγορίες
     if (cats.length) {
       var top = cats[0].total;
@@ -435,7 +468,7 @@
       h += '<label class="field" id="fNewWrap" hidden>Όνομα νέας κατηγορίας<input id="fNew" autocomplete="off"></label>';
     }
     h += '<div class="grid2"><label class="field">Ημερομηνία<input id="fDate" type="date" value="' + esc(f.date) + '"></label>' +
-      '<label class="field">' + (type === 'transfer' ? 'Από' : 'Πορτοφόλι') + '<select id="fWallet">' + options(wallets, f.wallet || wallets[0]) + '</select></label></div>';
+      '<label class="field">' + (type === 'transfer' ? 'Από' : 'Λογαριασμός') + '<select id="fWallet">' + options(wallets, f.wallet || wallets[0]) + '</select></label></div>';
     if (type === 'transfer') {
       var toDef = f.to || wallets.filter(function (w) { return w !== (f.wallet || wallets[0]); })[0];
       h += '<label class="field">Προς<select id="fTo">' + options(wallets, toDef) + '</select></label>';
@@ -486,14 +519,22 @@
   }
 
   function openWallet(name) {
-    var w = C.walletBalances(state).filter(function (x) { return x.name === name; })[0];
-    if (!w) return;
-    var tr = C.sortTx(state.tx.filter(function (t) { return t.type === 'transfer' && (t.wallet === name || t.to === name); })).slice(0, 30);
-    var h = '<div class="h-row"><h2 class="h2" style="font-size:20px">' + esc(name) + '</h2><button class="x" data-act="close" aria-label="Κλείσιμο">' + ic('x', 16) + '</button></div>' +
-      bigMoney(w.balance) +
-      '<div class="small muted" style="line-height:1.45">Υπόλοιπο = αρχικό ποσό + έσοδα − έξοδα ± μεταφορές. Το αρχικό ποσό το αλλάζεις από τις Ρυθμίσεις.</div>' +
+    var idx = -1;
+    state.wallets.forEach(function (x, i) { if (x.name === name) idx = i; });
+    if (idx < 0) return;
+    var w = C.walletBalances(state)[idx];
+    var r = C.monthRange(curYm()), f = C.walletFlows(state, r[0], r[1])[idx];
+    var mine = C.sortTx(state.tx.filter(function (t) { return t.wallet === name || t.to === name; })).slice(0, 40);
+    var h = '<div class="h-row"><h2 class="h2" style="font-size:20px;display:flex;gap:8px;align-items:center">' + ic(walletIcon(name), 20) + esc(name) + '</h2><button class="x" data-act="close" aria-label="Κλείσιμο">' + ic('x', 16) + '</button></div>' +
+      '<div><div class="small muted">Υπόλοιπο τώρα</div>' + bigMoney(w.balance) + '</div>' +
+      '<div class="grid2" style="gap:8px">' +
+      '<div class="mini"><span class="l">Έξοδα ' + C.MONTHS_GEN[now().getMonth()] + '</span><span class="v">' + money(f.expense, '-') + '</span></div>' +
+      '<div class="mini"><span class="l">Έσοδα ' + C.MONTHS_GEN[now().getMonth()] + '</span><span class="v inc">' + money(f.income, '+') + '</span></div></div>' +
+      ((f.transferIn || f.transferOut) ? '<div class="small muted">Μεταφορές αυτόν τον μήνα: μπήκαν ' + money(f.transferIn) + ', βγήκαν ' + money(f.transferOut) + '</div>' : '') +
+      '<form data-form="walletNow" data-i="' + idx + '" style="display:flex;gap:8px;align-items:flex-end"><label class="field" style="flex:1">Δεν συμφωνεί με την τράπεζα; Γράψε πόσα έχεις τώρα<input class="inp" inputmode="decimal" autocomplete="off" placeholder="' + esc(w.balance.toFixed(2).replace('.', ',')) + '"></label><button class="btn sm primary" type="submit" style="height:48px">OK</button></form>' +
       '<button class="btn ghost" data-act="newTransfer" data-name="' + esc(name) + '">' + ic('transfer') + 'Νέα μεταφορά</button>';
-    h += tr.length ? '<div class="list-label"><span>Μεταφορές</span></div><div class="list glass">' + tr.map(txRow).join('') + '</div>' : '<div class="small muted">Καμία μεταφορά ακόμα. Πες π.χ. «έβαλα 50 στην άκρη».</div>';
+    h += mine.length ? '<div class="list-label"><span>Τελευταίες κινήσεις</span></div><div class="list glass">' + mine.map(txRow).join('') + '</div>'
+      : '<div class="small muted">Καμία κίνηση ακόμα. Πες π.χ. «πλήρωσα 20 από ' + esc(name) + '».</div>';
     openSheet(h);
   }
 
@@ -517,8 +558,9 @@
     }
     h += '</div>';
     // Πορτοφόλια
-    h += '<div class="card glass"><h2 class="h2">Πορτοφόλια · αρχικό ποσό</h2>' + state.wallets.map(function (w, i) {
-      return '<div class="set-row"><span class="grow">' + esc(w.name) + '</span><input class="inp" inputmode="decimal" data-ch="walletInit" data-i="' + i + '" value="' + esc(String(w.initial || 0).replace('.', ',')) + '" aria-label="Αρχικό ποσό ' + esc(w.name) + '">' +
+    var balNow = C.walletBalances(state);
+    h += '<div class="card glass"><h2 class="h2">Λογαριασμοί · πόσα έχεις τώρα</h2><div class="small muted" style="line-height:1.45">Γράψε το πραγματικό υπόλοιπο κάθε λογαριασμού. Από εδώ και πέρα το app το ενημερώνει μόνο του με κάθε καταγραφή.</div>' + state.wallets.map(function (w, i) {
+      return '<div class="set-row">' + ic(walletIcon(w.name), 18) + '<span class="grow">' + esc(w.name) + '</span><input class="inp" inputmode="decimal" data-ch="walletNow" data-i="' + i + '" value="' + esc(balNow[i].balance.toFixed(2).replace('.', ',')) + '" aria-label="Υπόλοιπο ' + esc(w.name) + '">' +
         (i > 1 ? '<button class="x" data-act="delWallet" data-i="' + i + '" aria-label="Διαγραφή">' + ic('x', 14) + '</button>' : '') + '</div>';
     }).join('') +
       '<form data-form="addWallet" style="display:flex;gap:8px"><input class="inp" id="newWallet" placeholder="Νέος κουμπαράς, π.χ. Ταξίδι" autocomplete="off"><button class="btn sm primary" type="submit" aria-label="Προσθήκη">' + ic('plus') + '</button></form></div>';
@@ -784,6 +826,14 @@
       }
       save(); closeSheet(); render(); toast('✓ Αποθηκεύτηκε');
     },
+    walletNow: function (form) {
+      var raw = String(form.querySelector('input').value).trim(), neg = /^[-−]/.test(raw);
+      var n = C.toAmount(raw.replace(/^[-−]/, ''));
+      if (!isFinite(n)) { toast('Γράψε ένα ποσό'); return; }
+      var i = +form.dataset.i;
+      C.setWalletBalance(state, i, neg ? -n : n); save(); render();
+      openWallet(state.wallets[i].name); toast('✓ Ενημερώθηκε');
+    },
     addWallet: function (form) {
       var v = form.querySelector('input').value.trim();
       if (!v) return;
@@ -817,10 +867,10 @@
   });
   document.addEventListener('change', function (e) {
     var el = e.target;
-    if (el.dataset && el.dataset.ch === 'walletInit') {
-      var n = C.toAmount(el.value);
-      state.wallets[+el.dataset.i].initial = isFinite(n) ? n : 0;
-      save(); render();
+    if (el.dataset && el.dataset.ch === 'walletNow') {
+      var raw = String(el.value).trim(), neg = /^[-−]/.test(raw);
+      var n = C.toAmount(raw.replace(/^[-−]/, ''));
+      if (isFinite(n)) { C.setWalletBalance(state, +el.dataset.i, neg ? -n : n); save(); render(); toast('✓ ' + state.wallets[+el.dataset.i].name + ': ' + money(neg ? -n : n)); }
     }
     if (el.id === 'fCat') {
       var w = document.getElementById('fNewWrap');
