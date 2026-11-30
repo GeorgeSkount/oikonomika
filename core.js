@@ -101,6 +101,7 @@
     var s;
     try { s = NF.format(Math.abs(n)); } catch (e) { s = Math.abs(n).toFixed(2).replace('.', ','); }
     s += ' €';
+    if (Math.abs(n) < 0.005) return s;
     if (sign === '+') return '+' + s;
     if (sign === '-') return '−' + s;
     return (n < 0 ? '−' : '') + s;
