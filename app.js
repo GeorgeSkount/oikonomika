@@ -64,6 +64,30 @@
     file: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/>',
     bank: '<path d="M3 10 12 4l9 6M5 10v8M9.7 10v8M14.3 10v8M19 10v8M3 20h18"/>'
   };
+  // Εικονίδιο λογαριασμού: δική σου φωτογραφία, αλλιώς μονόγραμμα για τράπεζες, αλλιώς γραμμικό εικονίδιο
+  var MONO_COLORS = ['#5B8CFF', '#7FE0C8', '#F5B14C', '#E87BAA', '#A497FF', '#FF8A65'];
+  function monogram(name) {
+    var n = C.norm(name);
+    if (n.indexOf('εθνικ') >= 0) return 'Ε';
+    if (n.indexOf('eurobank') >= 0) return 'EB';
+    if (n.indexOf('πειραι') >= 0) return 'Π';
+    if (n.indexOf('alpha') >= 0) return 'A';
+    var p = String(name).trim().split(/\s+/);
+    return (p.length > 1 ? p[0].charAt(0) + p[1].charAt(0) : p[0].slice(0, 2)).toUpperCase();
+  }
+  function walletBadge(name, size) {
+    size = size || 38;
+    var idx = -1;
+    state.wallets.forEach(function (x, i) { if (x.name === name) idx = i; });
+    var w = state.wallets[idx], box = 'width:' + size + 'px;height:' + size + 'px';
+    if (w && w.img) return '<img class="wbadge" src="' + esc(w.img) + '" alt="" style="' + box + '">';
+    var kind = walletIcon(name);
+    if (kind === 'bank') {
+      var txt = monogram(name), col = (w && w.color) || MONO_COLORS[Math.max(idx, 0) % MONO_COLORS.length];
+      return '<span class="wbadge mono" aria-hidden="true" style="' + box + ';background:' + col + ';font-size:' + Math.round(size * (txt.length > 1 ? 0.36 : 0.46)) + 'px">' + esc(txt) + '</span>';
+    }
+    return '<span class="wbadge" aria-hidden="true" style="' + box + '">' + ic(kind, Math.round(size * 0.47)) + '</span>';
+  }
   function walletIcon(name) {
     var n = C.norm(name);
     if (n.indexOf('ακρη') >= 0 || n.indexOf('κουμπαρ') >= 0) return 'safe';
@@ -236,7 +260,7 @@
     var rows = bal.map(function (w, i) {
       var f = flows[i];
       return '<button class="row" data-act="wallet" data-name="' + esc(w.name) + '">' +
-        '<span class="ic">' + ic(walletIcon(w.name), 18) + '</span>' +
+        walletBadge(w.name, 38) +
         '<span class="t"><b>' + esc(w.name) + '</b><span>' + (f.expense ? 'έξοδα ' + monthShort + ': ' + money(f.expense, '-') : 'χωρίς έξοδα τον ' + monthAcc(now().getMonth())) + '</span></span>' +
         '<span class="a" style="font-weight:600' + (w.balance < 0 ? ';color:#ff9d9d' : '') + '">' + money(w.balance) + '</span></button>';
     }).join('');
@@ -253,11 +277,11 @@
     var h = '';
     h += '<div class="h-row"><div><div class="sub">' + C.DAYS[t.getDay()] + ', ' + t.getDate() + ' ' + C.MONTHS_GEN[t.getMonth()] + '</div><h1 class="title">' + C.MONTHS_NOM[t.getMonth()] + '</h1></div>' +
       '<button class="icon-btn" data-act="settings" aria-label="Ρυθμίσεις">' + ic('settings', 19) + '</button></div>';
-    var subTxt = state.settings.lastImport ? 'Τελευταία φορά: ' + relTime(state.settings.lastImport) : 'Ένα πάτημα και περνάνε όλες οι καταγραφές';
+    var subTxt = state.settings.lastImport ? 'Τελευταία φορά: ' + relTime(state.settings.lastImport) + ' · διάλεξε το oikonomika.txt' : 'Πάτα και διάλεξε το oikonomika.txt';
     h += '<button class="import g-accent" data-act="import"><span class="ic">' + ic('mic') + '</span><span class="t"><b>Φέρε τα νέα από τη φωνή</b><span>' + esc(subTxt) + '</span></span>' + ic('download') + '</button>';
     if (ui.importMsg) {
       h += '<div class="note ' + ui.importMsg.kind + '"><span>' + esc(ui.importMsg.text) + '</span>' +
-        (ui.importMsg.fallback ? '<button class="act" data-act="importFile">Από αρχείο</button>' : '') + '</div>';
+        (ui.importMsg.fallback ? '<button class="act" data-act="importFile">' + (ui.importMsg.src === 'clip' ? 'Από αρχείο' : 'Δοκίμασε ξανά') + '</button>' : '') + '</div>';
     }
     if (!state.tx.length && !state.pending.length && !state.settings.guideSeen) {
       h += '<div class="card glass"><h2 class="h2">Ξεκίνα από εδώ</h2><div class="small muted" style="line-height:1.45">Γράψε πόσα έχεις σε κάθε λογαριασμό (⚙︎ πάνω δεξιά) και στήσε τη Συντόμευση «Καταγραφή» με το κουμπί στην κλειδωμένη οθόνη. Θέλει περίπου 10 λεπτά.</div>' +
@@ -402,7 +426,7 @@
       '<div class="stats-row"><span>Έξοδα από όλους <b>' + money(total, '-') + '</b></span><span>Έσοδα σε όλους <b class="inc">' + money(incTotal, '+') + '</b></span></div>' +
       fl.map(function (x) {
         return '<button style="display:flex;flex-direction:column;gap:6px;text-align:left;width:100%" data-act="wallet" data-name="' + esc(x.name) + '">' +
-          '<span class="h-row" style="font-size:13px;width:100%"><span style="display:flex;gap:8px;align-items:center">' + ic(walletIcon(x.name), 16) + esc(x.name) + '</span>' +
+          '<span class="h-row" style="font-size:13px;width:100%"><span style="display:flex;gap:8px;align-items:center">' + walletBadge(x.name, 22) + esc(x.name) + '</span>' +
           '<span>' + money(x.expense, '-') + (x.income ? ' <span class="inc small">' + money(x.income, '+') + '</span>' : '') + '</span></span>' +
           '<span class="bar" style="width:100%"><i style="width:' + (x.expense ? Math.max(2, Math.round(x.expense / fmax * 100)) : 0) + '%;background:var(--accent)"></i></span></button>';
       }).join('') + '</div>';
@@ -702,14 +726,16 @@
     var w = C.walletBalances(state)[idx];
     var r = C.monthRange(curYm()), f = C.walletFlows(state, r[0], r[1])[idx];
     var mine = C.sortTx(state.tx.filter(function (t) { return t.wallet === name || t.to === name; })).slice(0, 40);
-    var h = '<div class="h-row"><h2 class="h2" style="font-size:20px;display:flex;gap:8px;align-items:center">' + ic(walletIcon(name), 20) + esc(name) + '</h2><button class="x" data-act="close" aria-label="Κλείσιμο">' + ic('x', 16) + '</button></div>' +
+    var h = '<div class="h-row"><h2 class="h2" style="font-size:20px;display:flex;gap:8px;align-items:center">' + walletBadge(name, 32) + esc(name) + '</h2><button class="x" data-act="close" aria-label="Κλείσιμο">' + ic('x', 16) + '</button></div>' +
       '<div><div class="small muted">Υπόλοιπο τώρα</div>' + bigMoney(w.balance) + '</div>' +
       '<div class="grid2" style="gap:8px">' +
       '<div class="mini"><span class="l">Έξοδα ' + C.MONTHS_GEN[now().getMonth()] + '</span><span class="v">' + money(f.expense, '-') + '</span></div>' +
       '<div class="mini"><span class="l">Έσοδα ' + C.MONTHS_GEN[now().getMonth()] + '</span><span class="v inc">' + money(f.income, '+') + '</span></div></div>' +
       ((f.transferIn || f.transferOut) ? '<div class="small muted">Μεταφορές αυτόν τον μήνα: μπήκαν ' + money(f.transferIn) + ', βγήκαν ' + money(f.transferOut) + '</div>' : '') +
       '<form data-form="walletNow" data-i="' + idx + '" style="display:flex;gap:8px;align-items:flex-end"><label class="field" style="flex:1">Δεν συμφωνεί με την τράπεζα; Γράψε πόσα έχεις τώρα<input class="inp" inputmode="decimal" autocomplete="off" placeholder="' + esc(w.balance.toFixed(2).replace('.', ',')) + '"></label><button class="btn sm primary" type="submit" style="height:48px">OK</button></form>' +
-      '<button class="btn ghost" data-act="newTransfer" data-name="' + esc(name) + '">' + ic('transfer') + 'Νέα μεταφορά</button>';
+      '<button class="btn ghost" data-act="newTransfer" data-name="' + esc(name) + '">' + ic('transfer') + 'Νέα μεταφορά</button>' +
+      '<div class="chips"><button class="chip" data-act="walletImg" data-i="' + idx + '">' + ic('edit', 14) + (state.wallets[idx].img ? 'Άλλη φωτογραφία' : 'Βάλε δική σου φωτογραφία ως εικονίδιο') + '</button>' +
+      (state.wallets[idx].img ? '<button class="chip" data-act="walletImgDel" data-i="' + idx + '">Αφαίρεση φωτογραφίας</button>' : '') + '</div>';
     h += mine.length ? '<div class="list-label"><span>Τελευταίες κινήσεις</span></div><div class="list glass">' + mine.map(txRow).join('') + '</div>'
       : '<div class="small muted">Καμία κίνηση ακόμα. Πες π.χ. «πλήρωσα 20 από ' + esc(name) + '».</div>';
     openSheet(h);
@@ -737,7 +763,7 @@
     // Πορτοφόλια
     var balNow = C.walletBalances(state);
     h += '<div class="card glass"><h2 class="h2">Λογαριασμοί · πόσα έχεις τώρα</h2><div class="small muted" style="line-height:1.45">Γράψε το πραγματικό υπόλοιπο κάθε λογαριασμού. Από εδώ και πέρα το app το ενημερώνει μόνο του με κάθε καταγραφή.</div>' + state.wallets.map(function (w, i) {
-      return '<div class="set-row">' + ic(walletIcon(w.name), 18) + '<span class="grow">' + esc(w.name) + '</span><input class="inp" inputmode="decimal" data-ch="walletNow" data-i="' + i + '" value="' + esc(balNow[i].balance.toFixed(2).replace('.', ',')) + '" aria-label="Υπόλοιπο ' + esc(w.name) + '">' +
+      return '<div class="set-row">' + walletBadge(w.name, 28) + '<span class="grow">' + esc(w.name) + '</span><input class="inp" inputmode="decimal" data-ch="walletNow" data-i="' + i + '" value="' + esc(balNow[i].balance.toFixed(2).replace('.', ',')) + '" aria-label="Υπόλοιπο ' + esc(w.name) + '">' +
         (i > 1 ? '<button class="x" data-act="delWallet" data-i="' + i + '" aria-label="Διαγραφή">' + ic('x', 14) + '</button>' : '') + '</div>';
     }).join('') +
       '<form data-form="addWallet" style="display:flex;gap:8px"><input class="inp" id="newWallet" placeholder="Νέος κουμπαράς, π.χ. Ταξίδι" autocomplete="off"><button class="btn sm primary" type="submit" aria-label="Προσθήκη">' + ic('plus') + '</button></form></div>';
@@ -758,7 +784,7 @@
       '<div class="small muted">Τελευταίο backup: ' + (state.settings.lastBackup ? esc(relTime(state.settings.lastBackup)) : 'ποτέ') + '</div>' +
       '<button class="btn primary" data-act="backup">' + ic('backup') + 'Backup τώρα</button>' +
       '<button class="btn ghost" data-act="restore">' + ic('restore') + 'Επαναφορά από backup</button>' +
-      '<button class="btn ghost" data-act="importFile">' + ic('file') + 'Εισαγωγή από αρχείο Συντόμευσης</button>' +
+      '<button class="btn ghost" data-act="importClip">' + ic('copy') + 'Εισαγωγή από το πρόχειρο</button>' +
       '<button class="btn danger" data-act="wipe">' + (ui.confirm === 'wipe' ? 'Σβήνονται ΟΛΑ. Πάτα ξανά για επιβεβαίωση' : 'Διαγραφή όλων των δεδομένων') + '</button></div>';
     h += '<div class="small muted" style="text-align:center">Οικονομικά · ' + state.tx.length + ' καταγραφές · όλα μένουν σε αυτό το κινητό</div>';
     var y = document.getElementById('sheet').scrollTop;
@@ -779,14 +805,12 @@
       '<li><b>Μορφοποίηση ημερομηνίας</b> (Format Date). Ημερομηνία: Τρέχουσα ημερομηνία. Μορφή: Προσαρμογή → ' + code("EEEE yyyy-MM-dd'T'HH:mm:ss") + '</li>' +
       '<li><b>Κείμενο</b> (Text). Επικόλλησε τις οδηγίες. Στο τέλος γράψε ' + code('ΤΩΡΑ: ') + ' και διάλεξε τη μεταβλητή «Μορφοποιημένη ημερομηνία». Άλλαξε γραμμή, γράψε ' + code('ΦΡΑΣΗ: ') + ' και διάλεξε «Υπαγορευμένο κείμενο».</li>' +
       '<li><b>Ask Claude</b>. Μήνυμα: η μεταβλητή «Κείμενο».</li>' +
-      '<li><b>Αντικατάσταση κειμένου</b> (Replace Text) στην απάντηση του Claude. Ενεργοποίησε «Κανονική έκφραση». Εύρεση: ' + code('```(json)?|\\r?\\n') + ' Αντικατάσταση με: ένα κενό διάστημα.</li>' +
+      '<li><b>Αντικατάσταση κειμένου</b> (Replace Text) στην απάντηση του Claude. Ενεργοποίησε «Κανονική έκφραση». Εύρεση: ' + code('\\x60{3}(json)?|\\r?\\n') + ' Αντικατάσταση με: ένα κενό διάστημα.</li>' +
       '<li><b>Λήψη λεξικού από είσοδο</b> (Get Dictionary from Input) από το «Ενημερωμένο κείμενο».</li>' +
       '<li><b>Λήψη τιμής λεξικού</b> (Get Dictionary Value). Κλειδί: ' + code('summary') + '</li>' +
       '<li><b>Εμφάνιση ειδοποίησης</b> (Show Alert). Τίτλος: ' + code('Σωστό;') + ' Μήνυμα: «Τιμή λεξικού». Άφησε ενεργό το κουμπί «Ακύρωση».</li>' +
       '<li><b>Προσάρτηση σε αρχείο κειμένου</b> (Append to Text File). Κείμενο: «Ενημερωμένο κείμενο». Αρχείο: φάκελος Shortcuts, διαδρομή ' + code('oikonomika.txt') + '. Νέα γραμμή: ναι.</li>' +
-      '<li><b>Λήψη αρχείου από φάκελο</b> (Get File from Folder). Φάκελος Shortcuts, διαδρομή ' + code('oikonomika.txt') + '</li>' +
-      '<li><b>Λήψη κειμένου από είσοδο</b> (Get Text from Input).</li>' +
-      '<li><b>Αντιγραφή στο πρόχειρο</b> (Copy to Clipboard).</li></ol></div>' +
+      '</ol><div class="small muted" style="line-height:1.45">Τέλος. Αν είχες προσθέσει και «Λήψη αρχείου», «Λήψη κειμένου» και «Αντιγραφή στο πρόχειρο», μπορείς να τις σβήσεις: δεν χρειάζονται πια.</div></div>' +
       '<div class="card glass"><h2 class="h2">3 · Κουμπί στην κλειδωμένη οθόνη</h2><ol class="steps">' +
       '<li>Κλείδωσε το κινητό, άναψε την οθόνη και πάτα παρατεταμένα πάνω της.</li>' +
       '<li><b>Προσαρμογή</b> → <b>Οθόνη κλειδώματος</b>.</li>' +
@@ -795,16 +819,19 @@
       '<div class="card glass"><h2 class="h2">4 · Δοκιμή</h2><ol class="steps">' +
       '<li>Πάτα το κουμπί και πες «πήρα έναν καφέ 2,60».</li>' +
       '<li>Στο «Σωστό;» πάτα OK.</li>' +
-      '<li>Άνοιξε αυτό το app → «Φέρε τα νέα από τη φωνή» → Επικόλληση.</li></ol>' +
-      '<div class="small muted" style="line-height:1.45">Αν το πρόχειρο έχει κάτι άλλο, πάτα «Από αρχείο» και διάλεξε το ' + code('oikonomika.txt') + ' από iCloud Drive → Shortcuts. Τίποτα δεν χάνεται.</div></div>';
+      '<li>Άνοιξε αυτό το app → «Φέρε τα νέα από τη φωνή» → διάλεξε το ' + code('oikonomika.txt') + ' (iCloud Drive → Shortcuts).</li></ol>' +
+      '<div class="small muted" style="line-height:1.45">Από τη δεύτερη φορά το iPhone ανοίγει κατευθείαν στον σωστό φάκελο. Το αρχείο κρατάει όλες τις καταγραφές· το app περνάει μόνο όσες λείπουν.</div></div>';
     openSheet(h);
   }
 
   // ---------- εισαγωγή ----------
-  function handleImportText(text) {
+  function handleImportText(text, src) {
     var res = C.importRecords(state, text || '', now());
     if (!res.found) {
-      ui.importMsg = { kind: 'warn', text: 'Δεν βρήκα καταγραφές στο πρόχειρο. Μήπως αντέγραψες κάτι άλλο μετά;', fallback: true };
+      var peek = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 50);
+      ui.importMsg = src === 'clip'
+        ? { kind: 'warn', text: 'Δεν βρήκα καταγραφές στο πρόχειρο' + (peek ? ' (έχει: «' + peek + '…»)' : ' (είναι άδειο)') + '. Πάρ\' τες από το αρχείο.', fallback: true, src: 'clip' }
+        : { kind: 'warn', text: 'Αυτό το αρχείο δεν έχει καταγραφές. Διάλεξε το oikonomika.txt από iCloud Drive → Shortcuts.', fallback: true };
       render(); popNote(); return;
     }
     save();
@@ -834,10 +861,10 @@
     var ic0 = document.querySelector('#view .import .ic');
     anim(ic0, [{ transform: 'scale(1)' }, { transform: 'scale(.82)' }, { transform: 'scale(1)' }], { duration: 380, easing: SPRING });
     if (!navigator.clipboard || !navigator.clipboard.readText) {
-      ui.importMsg = { kind: 'warn', text: 'Δεν μπορώ να διαβάσω το πρόχειρο εδώ.', fallback: true }; render(); return;
+      ui.importMsg = { kind: 'warn', text: 'Δεν μπορώ να διαβάσω το πρόχειρο εδώ.', fallback: true, src: 'clip' }; render(); return;
     }
-    navigator.clipboard.readText().then(handleImportText, function () {
-      ui.importMsg = { kind: 'warn', text: 'Δεν δόθηκε άδεια για το πρόχειρο. Πάτα ξανά και μετά «Επικόλληση».', fallback: true }; render();
+    navigator.clipboard.readText().then(function (t) { handleImportText(t, 'clip'); }, function () {
+      ui.importMsg = { kind: 'warn', text: 'Δεν δόθηκε άδεια για το πρόχειρο. Πάτα ξανά και μετά «Επικόλληση».', fallback: true, src: 'clip' }; render();
     });
   }
   function readFile(input, cb) {
@@ -939,8 +966,17 @@
     period: function (el) { ui.period = el.dataset.v; render({ redraw: true }); },
     day: function (el) { ui.weekDay = +el.dataset.i; render(); },
     cat: function (el) { ui.catFilter = ui.catFilter === el.dataset.name ? null : el.dataset.name; render(); },
-    import: doImport,
+    import: function () {
+      anim(document.querySelector('#view .import .ic'), [{ transform: 'scale(1)' }, { transform: 'scale(.82)' }, { transform: 'scale(1)' }], { duration: 380, easing: SPRING });
+      document.getElementById('fileImport').click();
+    },
     importFile: function () { document.getElementById('fileImport').click(); },
+    importClip: function () { closeSheet(); doImport(); },
+    walletImg: function (el) { ui.iconIdx = +el.dataset.i; document.getElementById('fileIcon').click(); },
+    walletImgDel: function (el) {
+      var w = state.wallets[+el.dataset.i]; if (!w) return;
+      delete w.img; save(); render(); openWallet(w.name); toast('Το εικονίδιο επανήλθε');
+    },
     resolve: function (el) {
       var pid = el.dataset.pid, name = el.dataset.name;
       animateOut(el.closest('.card'), function () {
@@ -1076,8 +1112,28 @@
       if (w) w.hidden = el.value !== '__new';
     }
   });
-  document.getElementById('fileImport').addEventListener('change', function (e) { readFile(e.target, function (t) { closeSheet(); handleImportText(t); }); });
+  document.getElementById('fileImport').addEventListener('change', function (e) { readFile(e.target, function (t) { closeSheet(); handleImportText(t, 'file'); }); });
   document.getElementById('fileRestore').addEventListener('change', function (e) { readFile(e.target, doRestore); });
+  // φωτογραφία εικονιδίου: κόβεται τετράγωνη 128×128 και μένει μόνο στο κινητό
+  document.getElementById('fileIcon').addEventListener('change', function (e) {
+    var input = e.target, f = input.files && input.files[0], w = state.wallets[ui.iconIdx];
+    if (!f || !w) return;
+    var r = new FileReader();
+    r.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var S = 128, cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+        var k = Math.max(S / img.width, S / img.height), dw = img.width * k, dh = img.height * k;
+        cv.getContext('2d').drawImage(img, (S - dw) / 2, (S - dh) / 2, dw, dh);
+        try { w.img = cv.toDataURL('image/png'); save(); render(); openWallet(w.name); toast('✓ Νέο εικονίδιο'); }
+        catch (err) { toast('Δεν μπόρεσα να χρησιμοποιήσω αυτή την εικόνα'); }
+        input.value = '';
+      };
+      img.onerror = function () { toast('Δεν μπόρεσα να ανοίξω αυτή την εικόνα'); input.value = ''; };
+      img.src = String(r.result);
+    };
+    r.readAsDataURL(f);
+  });
 
   // κλείδωμα όταν γυρνάς στο app μετά από λίγο
   document.addEventListener('visibilitychange', function () {
