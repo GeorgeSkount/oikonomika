@@ -12,8 +12,8 @@
   }
   var state = load();
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); }
-    catch (e) { toast('Προσοχή: δεν αποθηκεύτηκε. Κάνε backup.'); }
+    try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+    catch (e) { toast('Προσοχή: δεν αποθηκεύτηκε. Κάνε backup.'); return false; }
   }
   var today0 = new Date();
   var ui = {
@@ -277,7 +277,7 @@
     var h = '';
     h += '<div class="h-row"><div><div class="sub">' + C.DAYS[t.getDay()] + ', ' + t.getDate() + ' ' + C.MONTHS_GEN[t.getMonth()] + '</div><h1 class="title">' + C.MONTHS_NOM[t.getMonth()] + '</h1></div>' +
       '<button class="icon-btn" data-act="settings" aria-label="Ρυθμίσεις">' + ic('settings', 19) + '</button></div>';
-    var subTxt = state.settings.lastImport ? 'Τελευταία φορά: ' + relTime(state.settings.lastImport) + ' · διάλεξε το oikonomika.txt' : 'Πάτα και διάλεξε το oikonomika.txt';
+    var subTxt = importSub();
     h += '<button class="import g-accent" data-act="import"><span class="ic">' + ic('mic') + '</span><span class="t"><b>Φέρε τα νέα από τη φωνή</b><span>' + esc(subTxt) + '</span></span>' + ic('download') + '</button>';
     if (ui.importMsg) {
       h += '<div class="note ' + ui.importMsg.kind + '"><span>' + esc(ui.importMsg.text) + '</span>' +
@@ -779,11 +779,24 @@
       var p = k.split('|');
       return '<div class="set-row"><span class="grow">«' + esc(p.slice(1).join('|')) + '» → ' + esc(state.rules[k]) + '</span><button class="x" data-act="delRule" data-k="' + esc(k) + '" aria-label="Ξέχνα το">' + ic('x', 14) + '</button></div>';
     }).join('') : '<div class="small muted">Όταν διορθώνεις μια κατηγορία, το app τη θυμάται εδώ.</div>') + '</div>';
+    // Αυτόματη λήψη από GitHub
+    var ib = state.settings.inbox || {};
+    h += '<div class="card glass"><h2 class="h2">Αυτόματη λήψη (GitHub)</h2>' +
+      '<div class="small ' + (state.settings.inboxErr ? '' : 'muted') + '" style="line-height:1.45' + (state.settings.inboxErr ? ';color:#ffbe5a' : '') + '">' +
+      (inboxCfg() ? (state.settings.inboxErr ? esc(state.settings.inboxErr) : '✓ Ενεργή' + (state.settings.inboxLast ? ' · τελευταίος έλεγχος ' + esc(relTime(state.settings.inboxLast)) : ''))
+        : 'Οι καταγραφές έρχονται μόνες τους μόλις ανοίγεις το app. Δες τον Οδηγό στησίματος, βήμα 5.') + '</div>' +
+      '<form data-form="inbox" style="display:flex;flex-direction:column;gap:10px">' +
+      '<label class="field">Repo (χρήστης/όνομα)<input id="ibRepo" autocapitalize="off" autocorrect="off" spellcheck="false" value="' + esc(ib.repo || 'georgeskount/oikonomika-inbox') + '"></label>' +
+      '<label class="field">Αριθμός issue<input id="ibIssue" inputmode="numeric" value="' + esc(String(ib.issue || 1)) + '"></label>' +
+      '<label class="field">Κλειδί (token)<input id="ibToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (ib.token ? 'αποθηκευμένο · άφησέ το κενό για να μείνει' : 'github_pat_…') + '"></label>' +
+      '<button class="btn primary" type="submit">' + ic('check') + 'Αποθήκευση & δοκιμή</button></form>' +
+      (inboxCfg() ? '<button class="btn danger" data-act="inboxOff">' + (ui.confirm === 'inboxOff' ? 'Σίγουρα; Πάτα ξανά' : 'Απενεργοποίηση') + '</button>' : '') + '</div>';
     // Δεδομένα
     h += '<div class="card glass"><h2 class="h2">Δεδομένα</h2>' +
       '<div class="small muted">Τελευταίο backup: ' + (state.settings.lastBackup ? esc(relTime(state.settings.lastBackup)) : 'ποτέ') + '</div>' +
       '<button class="btn primary" data-act="backup">' + ic('backup') + 'Backup τώρα</button>' +
       '<button class="btn ghost" data-act="restore">' + ic('restore') + 'Επαναφορά από backup</button>' +
+      '<button class="btn ghost" data-act="importFile">' + ic('file') + 'Εισαγωγή από το αρχείο (oikonomika.txt)</button>' +
       '<button class="btn ghost" data-act="importClip">' + ic('copy') + 'Εισαγωγή από το πρόχειρο</button>' +
       '<button class="btn danger" data-act="wipe">' + (ui.confirm === 'wipe' ? 'Σβήνονται ΟΛΑ. Πάτα ξανά για επιβεβαίωση' : 'Διαγραφή όλων των δεδομένων') + '</button></div>';
     h += '<div class="small muted" style="text-align:center">Οικονομικά · ' + state.tx.length + ' καταγραφές · όλα μένουν σε αυτό το κινητό</div>';
@@ -811,6 +824,7 @@
       '<li><b>Εμφάνιση ειδοποίησης</b> (Show Alert). Τίτλος: ' + code('Σωστό;') + ' Μήνυμα: «Τιμή λεξικού». Άφησε ενεργό το κουμπί «Ακύρωση».</li>' +
       '<li><b>Προσάρτηση σε αρχείο κειμένου</b> (Append to Text File). Κείμενο: «Ενημερωμένο κείμενο». Αρχείο: φάκελος Shortcuts, διαδρομή ' + code('oikonomika.txt') + '. Νέα γραμμή: ναι.</li>' +
       '</ol><div class="small muted" style="line-height:1.45">Τέλος. Αν είχες προσθέσει και «Λήψη αρχείου», «Λήψη κειμένου» και «Αντιγραφή στο πρόχειρο», μπορείς να τις σβήσεις: δεν χρειάζονται πια.</div></div>' +
+      guideInbox(code) +
       '<div class="card glass"><h2 class="h2">3 · Κουμπί στην κλειδωμένη οθόνη</h2><ol class="steps">' +
       '<li>Κλείδωσε το κινητό, άναψε την οθόνη και πάτα παρατεταμένα πάνω της.</li>' +
       '<li><b>Προσαρμογή</b> → <b>Οθόνη κλειδώματος</b>.</li>' +
@@ -875,10 +889,136 @@
     r.readAsText(f);
   }
 
+  // ---------- αυτόματη λήψη από ιδιωτικό GitHub («γραμματοκιβώτιο») ----------
+  // Η Συντόμευση αφήνει κάθε καταγραφή ως σχόλιο σε ένα issue ιδιωτικού repo.
+  // Το app τα τραβάει μόλις ανοίγει, τα περνάει, και μετά τα σβήνει από το GitHub.
+  var inboxBusy = false;
+  function inboxCfg() { var c = state.settings.inbox; return c && c.repo && c.token && c.issue ? c : null; }
+  function gh(path, method) {
+    var c = inboxCfg();
+    return fetch('https://api.github.com/repos/' + c.repo + path, {
+      method: method || 'GET', cache: 'no-store',
+      headers: { 'Authorization': 'Bearer ' + c.token, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+    });
+  }
+  function importSub() {
+    if (inboxCfg()) {
+      if (inboxBusy) return 'Φέρνω τα νέα από το GitHub…';
+      if (state.settings.inboxErr) return '⚠︎ ' + state.settings.inboxErr;
+      return 'Έρχονται αυτόματα' + (state.settings.inboxLast ? ' · έλεγχος ' + relTime(state.settings.inboxLast) : '') + ' · πάτα για ανανέωση';
+    }
+    return state.settings.lastImport ? 'Τελευταία φορά: ' + relTime(state.settings.lastImport) + ' · διάλεξε το oikonomika.txt' : 'Πάτα και διάλεξε το oikonomika.txt';
+  }
+  function refreshImportSub() {
+    var el = document.querySelector('#view .import .t span');
+    if (el) el.textContent = importSub();
+    var icn = document.querySelector('#view .import .ic');
+    if (icn) icn.style.animation = inboxBusy ? 'breathe 1.2s ease-in-out infinite' : '';
+  }
+  function inboxErrText(code) {
+    if (code === 401 || code === 403) return 'Το κλειδί του GitHub δεν δουλεύει (ίσως έληξε). Φτιάξε καινούριο και βάλ\' το στις Ρυθμίσεις.';
+    if (code === 404) return 'Δεν βρέθηκε το repo ή το issue στο GitHub. Έλεγξε τις Ρυθμίσεις.';
+    return 'Δεν μπόρεσα να συνδεθώ στο GitHub. Θα ξαναδοκιμάσω μόλις ανοίξεις το app.';
+  }
+  function fetchInbox(manual) {
+    var c = inboxCfg();
+    if (!c || inboxBusy) return Promise.resolve(null);
+    if (navigator.onLine === false) {
+      if (manual) { ui.importMsg = { kind: 'warn', text: 'Δεν υπάρχει internet. Οι καταγραφές σε περιμένουν στο GitHub και θα έρθουν μόλις συνδεθείς.' }; render(); popNote(); }
+      return Promise.resolve(null);
+    }
+    inboxBusy = true; refreshImportSub();
+    var all = [];
+    function page(n) {
+      return gh('/issues/' + c.issue + '/comments?per_page=100&page=' + n).then(function (r) {
+        if (!r.ok) throw r.status;
+        return r.json();
+      }).then(function (arr) {
+        all = all.concat(arr || []);
+        if (arr && arr.length === 100 && n < 10) return page(n + 1);
+      });
+    }
+    var result = null;
+    return page(1).then(function () {
+      var mine = all.filter(function (cm) { return C.parseQueue(cm.body || '').length; });
+      if (!mine.length) { if (manual) ui.importMsg = { kind: 'ok', text: '✓ Όλα ενημερωμένα, καμία νέα καταγραφή.' }; return; }
+      var text = mine.map(function (cm) { return String(cm.body || '').replace(/\r?\n/g, ' '); }).join('\n');
+      var res = C.importRecords(state, text, now());
+      result = res;
+      if (!save()) throw 'save';                     // αν δεν σώθηκε, ΔΕΝ σβήνουμε τίποτα από το GitHub
+      if (res.newRecords) ui.importMsg = { kind: 'ok', text: importMsgText(res) };
+      else if (manual) ui.importMsg = { kind: 'ok', text: '✓ Όλα ενημερωμένα, καμία νέα καταγραφή.' };
+      // σβήσιμο από το GitHub (όσα δεν σβηστούν, θα αγνοηθούν την επόμενη φορά ως ήδη περασμένα)
+      return Promise.all(mine.map(function (cm) { return gh('/issues/comments/' + cm.id, 'DELETE').catch(function () {}); }));
+    }).then(function () {
+      state.settings.inboxLast = new Date().toISOString(); state.settings.inboxErr = null; save();
+    }, function (err) {
+      if (err === 'save') return;
+      state.settings.inboxErr = inboxErrText(typeof err === 'number' ? err : 0); save();
+      if (manual || err === 401 || err === 403 || err === 404) ui.importMsg = { kind: 'warn', text: state.settings.inboxErr };
+    }).then(function () {
+      inboxBusy = false;
+      if (ui.tab === 'home' && document.getElementById('sheetWrap').hidden) {
+        if (result && result.newRecords) { render(); popNote(); scheduleNoteHide(); }
+        else if (ui.importMsg) { render(); popNote(); scheduleNoteHide(); }
+        else refreshImportSub();
+      } else if (result && result.newRecords) {
+        toast(importMsgText(result));
+      }
+      return result;
+    });
+  }
+  function testInbox() {
+    var c = inboxCfg();
+    if (!c) return;
+    toast('Δοκιμή σύνδεσης…');
+    gh('/issues/' + c.issue).then(function (r) {
+      if (!r.ok) throw r.status;
+      state.settings.inboxErr = null; save();
+      toast('✓ Συνδέθηκε με το GitHub');
+      openSettings();
+      fetchInbox(false);
+    }).catch(function (code) {
+      state.settings.inboxErr = inboxErrText(typeof code === 'number' ? code : 0); save();
+      openSettings(); toast('Δεν συνδέθηκε');
+    });
+  }
+  function guideInbox(code) {
+    var ib = state.settings.inbox || {}, repo = ib.repo || 'georgeskount/oikonomika-inbox', issue = ib.issue || 1;
+    return '<div class="card glass"><h2 class="h2">5 · Αυτόματη λήψη (GitHub)</h2><div class="small muted" style="line-height:1.45">Μία φορά. Μετά οι καταγραφές μπαίνουν μόνες τους όποτε ανοίγεις το app.</div><ol class="steps">' +
+      '<li>Φτιάξε <b>ιδιωτικό</b> repo με όνομα ' + code('oikonomika-inbox') + ' (github.com/new → Private → Create).</li>' +
+      '<li>Μέσα στο repo: <b>Issues → New issue</b>, τίτλος ' + code('Inbox') + ' → Create. Θα γίνει το #1.</li>' +
+      '<li>Κλειδί: GitHub → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token. Repository access: <b>Only select repositories</b> → oikonomika-inbox. Permissions → <b>Issues: Read and write</b>. Generate → αντέγραψέ το.</li>' +
+      '<li>Εδώ στο app: ⚙︎ → Αυτόματη λήψη → επικόλλησε το κλειδί → <b>Αποθήκευση & δοκιμή</b>.</li>' +
+      '<li>Στη Συντόμευση, <b>μετά</b> την «Προσάρτηση», πρόσθεσε <b>Λήψη περιεχομένων URL</b> (Get Contents of URL):<br>URL: ' + code('https://api.github.com/repos/' + repo + '/issues/' + issue + '/comments') +
+      '<br>Μέθοδος: <b>POST</b><br>Κεφαλίδες: ' + code('Authorization') + ' = ' + code('Bearer ΤΟ_ΚΛΕΙΔΙ') + ' και ' + code('Accept') + ' = ' + code('application/vnd.github+json') +
+      '<br>Σώμα αιτήματος: <b>JSON</b> → πεδίο ' + code('body') + ' (Κείμενο) = «Ενημερωμένο κείμενο».</li></ol>' +
+      '<div class="small muted" style="line-height:1.45">Το κλειδί δεν μπαίνει ποτέ στο backup. Μην μοιραστείς τη Συντόμευση με κανέναν, γιατί το περιέχει.</div></div>';
+  }
+  function importMsgText(res) {
+    var n = res.added + res.pending, msg = n === 1 ? '✓ Ήρθε 1 καταγραφή' : '✓ Ήρθαν ' + n + ' καταγραφές';
+    if (res.pending) msg += ' · ' + res.pending + ' θέλ' + (res.pending === 1 ? 'ει' : 'ουν') + ' κατηγορία';
+    if (res.commands) msg += ' · ' + res.commands + (res.commands === 1 ? ' εντολή' : ' εντολές');
+    if (res.empty) msg += ' · ' + res.empty + ' που δεν κατάλαβε';
+    return msg;
+  }
+  var noteT = null;
+  function scheduleNoteHide() {
+    clearTimeout(noteT);
+    noteT = setTimeout(function () {
+      if (!(ui.importMsg && ui.importMsg.kind === 'ok')) return;
+      var n = document.querySelector('#view .note.ok');
+      var go = function () { ui.importMsg = null; if (ui.tab === 'home') render(); };
+      if (n && ui.tab === 'home') animateOut(n, go); else go();
+    }, 8000);
+  }
+
   // ---------- backup ----------
   function markBackup() { state.settings.lastBackup = new Date().toISOString(); save(); render(); }
   function doBackup() {
-    var data = JSON.stringify({ app: 'oikonomika', v: 1, exportedAt: new Date().toISOString(), state: state });
+    var copy = JSON.parse(JSON.stringify(state));
+    if (copy.settings.inbox) delete copy.settings.inbox.token; // το κλειδί δεν μπαίνει ποτέ σε backup
+    var data = JSON.stringify({ app: 'oikonomika', v: 1, exportedAt: new Date().toISOString(), state: copy });
     var name = 'oikonomika-backup-' + todayYmd() + '.json';
     var file;
     try { file = new File([data], name, { type: 'application/json' }); } catch (e) { file = null; }
@@ -902,9 +1042,10 @@
       var o = JSON.parse(text);
       var s = o && o.state ? o.state : o;
       if (!s || !Array.isArray(s.tx)) throw new Error('bad');
-      var lock = state.settings.lock;
+      var lock = state.settings.lock, inbox = state.settings.inbox;
       state = C.migrate(s);
-      state.settings.lock = lock; // το κλείδωμα ανήκει σε αυτή τη συσκευή
+      state.settings.lock = lock; // το κλείδωμα και το κλειδί ανήκουν σε αυτή τη συσκευή
+      state.settings.inbox = inbox;
       save(); closeSheet(); ui.tab = 'home'; render();
       toast('✓ Επαναφέρθηκαν ' + state.tx.length + ' καταγραφές');
     } catch (e) { toast('Αυτό δεν είναι αρχείο backup του app'); }
@@ -945,6 +1086,7 @@
     var done = function () { el.hidden = true; if (a) a.cancel(); };
     if (a) a.onfinish = done; else done();
     render({ enter: true });
+    fetchInbox(false);
   }
   function doUnlock() {
     var l = state.settings.lock;
@@ -968,7 +1110,11 @@
     cat: function (el) { ui.catFilter = ui.catFilter === el.dataset.name ? null : el.dataset.name; render(); },
     import: function () {
       anim(document.querySelector('#view .import .ic'), [{ transform: 'scale(1)' }, { transform: 'scale(.82)' }, { transform: 'scale(1)' }], { duration: 380, easing: SPRING });
-      document.getElementById('fileImport').click();
+      if (inboxCfg()) fetchInbox(true); else document.getElementById('fileImport').click();
+    },
+    inboxOff: function () {
+      if (ui.confirm !== 'inboxOff') { ui.confirm = 'inboxOff'; openSettings(); return; }
+      state.settings.inbox = null; state.settings.inboxErr = null; ui.confirm = null; save(); openSettings(); render(); toast('Η αυτόματη λήψη απενεργοποιήθηκε');
     },
     importFile: function () { document.getElementById('fileImport').click(); },
     importClip: function () { closeSheet(); doImport(); },
@@ -1017,8 +1163,8 @@
     restore: function () { document.getElementById('fileRestore').click(); },
     wipe: function () {
       if (ui.confirm !== 'wipe') { ui.confirm = 'wipe'; openSettings(); return; }
-      var lock = state.settings.lock;
-      state = C.defaultState(); state.settings.lock = lock; save(); closeSheet(); render(); toast('Όλα διαγράφηκαν');
+      var lock = state.settings.lock, inbox = state.settings.inbox;
+      state = C.defaultState(); state.settings.lock = lock; state.settings.inbox = inbox; save(); closeSheet(); render(); toast('Όλα διαγράφηκαν');
     },
     lockSetup: function () { ui.confirm = 'lockSetup'; openSettings(); },
     lockOff: function () {
@@ -1060,6 +1206,17 @@
         if (r.error) { toast(r.error); return; }
       }
       save(); closeSheet(); render(); toast('✓ Αποθηκεύτηκε');
+    },
+    inbox: function () {
+      var repo = (document.getElementById('ibRepo').value || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/+$/, '');
+      var issue = parseInt(document.getElementById('ibIssue').value, 10);
+      var token = (document.getElementById('ibToken').value || '').trim();
+      var old = state.settings.inbox || {};
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { toast('Γράψε το repo ως χρήστης/όνομα'); return; }
+      if (!(issue > 0)) { toast('Λάθος αριθμός issue'); return; }
+      if (!token && !old.token) { toast('Επικόλλησε το κλειδί (token)'); return; }
+      state.settings.inbox = { repo: repo, issue: issue, token: token || old.token };
+      state.settings.inboxErr = null; save(); testInbox();
     },
     walletNow: function (form) {
       var raw = String(form.querySelector('input').value).trim(), neg = /^[-−]/.test(raw);
@@ -1141,6 +1298,7 @@
     else {
       if (state.settings.lock && !ui.locked && ui.hiddenAt && Date.now() - ui.hiddenAt > LOCK_AFTER_MS) showLock();
       render();
+      if (!ui.locked) fetchInbox(false);
     }
   });
 
@@ -1149,7 +1307,8 @@
     el.outerHTML = ic(el.dataset.icon, +(el.dataset.size || 19));
   });
   document.addEventListener('touchstart', function () {}, { passive: true }); // ενεργοποιεί το :active στο iOS
-  if (state.settings.lock) { showLock(); render(); } else render({ enter: true });
+  if (state.settings.lock) { showLock(); render(); } else { render({ enter: true }); fetchInbox(false); }
+  window.addEventListener('online', function () { if (!ui.locked) fetchInbox(false); });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
 })();
